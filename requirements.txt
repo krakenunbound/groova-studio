@@ -1,0 +1,6 @@
+# Web GUI dependencies for Groova Studio.
+# Install GroovaMusic's own PyTorch / model dependencies from inclusionAI/GroovaMusic separately.
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.7.0
+numpy>=1.26.0

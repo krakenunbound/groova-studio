@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Groova Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="ambient-field" id="ambientField" aria-hidden="true"></div>
+
+  <!-- Single-line studio console bar -->
+  <header class="console-bar" id="consoleBar">
+    <div class="bar-left">
+      <div class="brand" id="brandHome" role="button" tabindex="0" title="Groova Studio">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#FF5520" />
+          <circle cx="16" cy="16" r="9.5" fill="none" stroke="#0B0A09" stroke-width="2" />
+          <circle cx="16" cy="16" r="4.5" fill="none" stroke="#0B0A09" stroke-width="1.6" />
+          <circle cx="16" cy="16" r="1.8" fill="#0B0A09" />
+          <line x1="16" y1="6.5" x2="23" y2="3.5" stroke="#0B0A09" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <span class="brand-name">Groova Studio</span>
+      </div>
+
+      <nav class="mode-nav" role="tablist" aria-label="Workspace views">
+        <button class="mode-tab active" role="tab" aria-selected="true" data-view="studio">Studio</button>
+        <button class="mode-tab" role="tab" aria-selected="false" data-view="architect">Architect</button>
+        <button class="mode-tab" role="tab" aria-selected="false" data-view="library">Library <span class="tab-count" id="libCountNav">0</span></button>
+      </nav>
+    </div>
+
+    <div class="bar-right">
+      <div class="status-readout" id="modelStatusWrap" title="GroovaMusic Producer model status">
+        <span class="status-dot loading" id="modelDot"></span>
+        <span id="modelText">Loading model...</span>
+      </div>
+      <div class="status-readout vram-readout" id="vramText" title="GPU memory usage">GPU detecting</div>
+      <div class="status-readout queue-readout hidden" id="queueReadout" title="Queued generations">Queue: 0</div>
+      <button class="icon-btn" id="shortcutsBtn" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="5" width="20" height="14" rx="2" />
+          <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Persistent Master Audio Deck -->
+    <section class="master-deck" aria-label="Audio playback and visualizer deck">
+      <div class="deck-main">
+        <div class="deck-sleeve-wrap" id="sleeveWrap">
+          <canvas id="deckCoverCanvas" width="220" height="220" aria-label="Track generative cover art"></canvas>
+          <div class="sleeve-spindle" aria-hidden="true"></div>
+        </div>
+
+        <div class="deck-stage-col">
+          <div class="deck-top-row">
+            <div class="deck-meta">
+              <div class="deck-title-row">
+                <h1 class="deck-title" id="playerTitle">Ready to spin</h1>
+                <button class="star-btn hidden" id="playerFavBtn" title="Favorite track" aria-label="Favorite track">☆</button>
+              </div>
+              <p class="deck-sub" id="playerSub">48 kHz stereo tracks generated locally on your GPU appear here with live scope and spectrum analysis.</p>
+            </div>
+
+            <div class="viz-switch" role="group" aria-label="Visualizer mode">
+              <button class="viz-opt active" data-viz="waveform">Waveform</button>
+              <button class="viz-opt" data-viz="spectrum">Spectrum</button>
+              <button class="viz-opt" data-viz="scope">Stereo</button>
+            </div>
+          </div>
+
+          <div class="stage-row">
+            <div class="scope-well" id="scopeWell" title="Click or drag to seek across the track">
+              <canvas id="audioStageCanvas"></canvas>
+              <div class="ab-marker ab-a hidden" id="abMarkerA"><span>A</span></div>
+              <div class="ab-marker ab-b hidden" id="abMarkerB"><span>B</span></div>
+              <div class="ab-region hidden" id="abRegion"></div>
+              <div class="stage-overlay-msg hidden" id="stageOverlayMsg"></div>
+            </div>
+
+            <div class="vu-rack" aria-label="Stereo VU meters">
+              <div class="vu-col">
+                <div class="vu-track"><div class="vu-fill" id="vuL"></div></div>
+                <span class="vu-lbl">L</span>
+              </div>
+              <div class="vu-col">
+                <div class="vu-track"><div class="vu-fill" id="vuR"></div></div>
+                <span class="vu-lbl">R</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="transport-bar">
+            <div class="transport-left">
+              <button class="play-trigger" id="playPauseBtn" disabled aria-label="Play or pause">
+                <svg id="playIcon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <svg id="pauseIcon" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+              </button>
+              <button class="t-btn" id="skipBackBtn" disabled title="Back 10 seconds">-10s</button>
+              <button class="t-btn" id="skipFwdBtn" disabled title="Forward 10 seconds">+10s</button>
+              <span class="timecode" id="timecode">0:00 / 0:00</span>
+            </div>
+
+            <div class="transport-mid">
+              <button class="t-btn" id="loopBtn" title="Toggle loop (L)">Loop</button>
+              <button class="t-btn" id="abBtn" disabled title="Set A-B loop region to repeat a hook">A-B</button>
+              <select class="t-select" id="speedSelect" title="Playback speed" aria-label="Playback speed">
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2.0x</option>
+              </select>
+              <div class="vol-group">
+                <button class="t-btn mute-btn" id="muteBtn" title="Mute toggle" aria-label="Mute toggle">Vol</button>
+                <input id="volume" type="range" min="0" max="1" step="0.02" value="0.9" aria-label="Volume" />
+              </div>
+            </div>
+
+            <div class="transport-right">
+              <button class="t-btn" id="inspectBtn" disabled title="Inspect lyrics, ABC score, and recipe">Sheet</button>
+              <button class="t-btn" id="reuseCurrentBtn" disabled title="Load this track's prompt, lyrics, and parameters">Reuse</button>
+              <a class="t-btn disabled-link" id="downloadCurrentBtn" href="#" download>WAV</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Expandable Lyrics / ABC Score / Recipe Sheet -->
+      <div class="deck-sheet hidden" id="deckSheet">
+        <div class="sheet-tabs">
+          <button class="sheet-tab active" data-sheet="lyrics">Lyrics sheet</button>
+          <button class="sheet-tab" data-sheet="abc">ABC score</button>
+          <button class="sheet-tab" data-sheet="recipe">Synthesis recipe</button>
+          <div class="sheet-actions">
+            <button class="t-btn" id="copySheetBtn">Copy</button>
+            <button class="t-btn" id="downloadAbcBtn">Download .abc</button>
+            <button class="t-btn" id="downloadLyricsBtn">Download .txt</button>
+          </div>
+        </div>
+        <div class="sheet-content">
+          <pre id="sheetLyrics" class="sheet-pre"></pre>
+          <pre id="sheetAbc" class="sheet-pre hidden"></pre>
+          <div id="sheetRecipe" class="hidden">
+            <div id="sheetRecipeGrid" class="sheet-recipe"></div>
+            <div class="sheet-notes-wrap">
+              <label class="field-lbl" for="sheetNotes">Track notes</label>
+              <div class="sheet-notes-row">
+                <input id="sheetNotes" type="text" placeholder="Save a quick listening note for this take..." />
+                <button type="button" class="quiet-btn" id="saveNotesBtn">Save note</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <audio id="audioEl" preload="metadata" crossorigin="anonymous"></audio>
+    </section>
+
+    <!-- VIEW 1: STUDIO WORKSPACE -->
+    <section class="view-pane" id="view-studio">
+      <div class="studio-grid">
+        <!-- Left: Composition & Arrangement -->
+        <div class="compose-col">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Composition</h2>
+              <div class="head-actions">
+                <button class="quiet-btn" id="surpriseBtn" title="Generate a creative prompt and song skeleton">Surprise me</button>
+                <button class="quiet-btn" id="openArchitectBtn" title="Build prompt step by step">Sound Architect</button>
+                <button class="quiet-btn" id="clearBtn" title="Clear prompt and lyrics">Clear</button>
+              </div>
+            </div>
+
+            <div class="title-field-row">
+              <label class="field-lbl" for="title">Track title</label>
+              <input id="title" type="text" placeholder="Give this take a memorable name" />
+            </div>
+
+            <div class="preset-section">
+              <div class="inline-lbl-row">
+                <span class="field-lbl">Curated styles</span>
+                <span class="field-hint">Starter templates for Producer</span>
+              </div>
+              <div class="preset-rail" id="presetChips"></div>
+            </div>
+
+            <div class="field-block">
+              <div class="inline-lbl-row">
+                <label class="field-lbl" for="stylePrompt">Style prompt</label>
+                <span class="field-hint">Genre, BPM, instruments, vocal delivery, room tone</span>
+              </div>
+              <textarea id="stylePrompt" rows="4" placeholder="Describe genre, steady BPM, how instruments enter across intro and chorus, vocal register and language, and room ambience..."></textarea>
+              <div class="quick-inserts" id="modifierChips">
+                <button type="button" class="insert-item" data-add=", warm intimate female vocals">+ Female vocal</button>
+                <button type="button" class="insert-item" data-add=", husky male lead vocal">+ Male vocal</button>
+                <button type="button" class="insert-item" data-add=", stacked harmonies on the chorus">+ Harmonies</button>
+                <button type="button" class="insert-item" data-add=", natural acoustic room tone and close, dry vocals">+ Dry studio</button>
+                <button type="button" class="insert-item" data-add=", subtle tape saturation and warm vintage reverb">+ Tape warmth</button>
+                <button type="button" class="insert-item" data-add=", pure instrumental, no vocals">+ Instrumental</button>
+              </div>
+            </div>
+
+            <!-- Visual Song Arrangement Timeline -->
+            <div class="arrangement-block">
+              <div class="inline-lbl-row">
+                <span class="field-lbl">Song arrangement</span>
+                <span class="field-hint" id="arrSummary">Parsed live from section tags</span>
+              </div>
+              <div class="arrangement-strip" id="arrangementStrip"></div>
+              <div class="doctor-list" id="doctorList"></div>
+            </div>
+
+            <!-- Structured Lyrics -->
+            <div class="field-block">
+              <div class="inline-lbl-row">
+                <label class="field-lbl" for="lyrics">Structured lyrics</label>
+                <select class="inline-select" id="skeletonSelect" aria-label="Insert song skeleton">
+                  <option value="">Insert skeleton...</option>
+                  <option value="pop">Pop hit (intro, verse, pre, chorus, bridge, outro)</option>
+                  <option value="ballad">Slow ballad (intro, verse, chorus, verse, chorus, outro)</option>
+                  <option value="funk">Groove jam (intro, verse, chorus, inst solo, chorus, outro)</option>
+                  <option value="cinema">Cinematic build (intro, verse, inst, bridge, final chorus, outro)</option>
+                  <option value="instrumental">Pure instrumental ([instrumental])</option>
+                </select>
+              </div>
+              <div class="quick-inserts" id="tagChips">
+                <button type="button" class="insert-item mono" data-tag="[intro]">[intro]</button>
+                <button type="button" class="insert-item mono" data-tag="[verse]">[verse]</button>
+                <button type="button" class="insert-item mono" data-tag="[pre-chorus]">[pre-chorus]</button>
+                <button type="button" class="insert-item mono" data-tag="[chorus]">[chorus]</button>
+                <button type="button" class="insert-item mono" data-tag="[bridge]">[bridge]</button>
+                <button type="button" class="insert-item mono" data-tag="[inst]">[inst]</button>
+                <button type="button" class="insert-item mono" data-tag="[outro]">[outro]</button>
+              </div>
+              <textarea id="lyrics" class="mono-area" spellcheck="false" placeholder="[intro]&#10;&#10;[verse]&#10;Write rhythmic, singable lines here...&#10;&#10;[chorus]&#10;Anchor the song with your main hook...&#10;&#10;[outro]"></textarea>
+            </div>
+
+            <!-- Context Token Budget Meter -->
+            <div class="budget-block">
+              <div class="inline-lbl-row">
+                <span class="field-lbl">Context budget</span>
+                <span class="budget-val" id="budgetVal">0 / 9000</span>
+              </div>
+              <div class="budget-bar">
+                <div class="b-seg b-style" id="bSegStyle" title="Style prompt tokens"></div>
+                <div class="b-seg b-lyrics" id="bSegLyrics" title="Lyrics tokens"></div>
+                <div class="b-seg b-abc" id="bSegAbc" title="ABC planning reserve"></div>
+                <div class="b-seg b-audio" id="bSegAudio" title="Audio patch budget"></div>
+              </div>
+              <div class="budget-legend" id="budgetLegend">
+                <span><i class="lg-dot b-style"></i>Style <b id="bStyleNum">0</b></span>
+                <span><i class="lg-dot b-lyrics"></i>Lyrics <b id="bLyricsNum">0</b></span>
+                <span id="bAbcWrap" class="hidden"><i class="lg-dot b-abc"></i>ABC <b id="bAbcNum">0</b></span>
+                <span><i class="lg-dot b-audio"></i>Audio <b id="bAudioNum">0</b></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Synthesis Console & Live Monitor -->
+        <aside class="control-col">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Synthesis</h2>
+              <span class="field-hint" id="etaEstimate">Est. ~3m 40s</span>
+            </div>
+
+            <div class="seg-group" role="group" aria-label="Render profile">
+              <button type="button" class="seg-btn" data-profile="draft">Draft</button>
+              <button type="button" class="seg-btn active" data-profile="studio">Studio</button>
+              <button type="button" class="seg-btn" data-profile="master">Master</button>
+              <button type="button" class="seg-btn" data-profile="score">Score CoT</button>
+            </div>
+
+            <div class="ctrl-list">
+              <div class="ctrl-item">
+                <div class="ctrl-top">
+                  <label for="maxSeconds">Max duration</label>
+                  <label class="inline-check">
+                    <input type="checkbox" id="autoDuration" checked />
+                    <span>Auto</span>
+                  </label>
+                </div>
+                <div class="auto-dur-note" id="autoDurNote">Model stops naturally after [outro] · up to 400s headroom</div>
+                <div id="manualDurWrap" class="hidden">
+                  <div class="dur-readout-row">
+                    <span class="ctrl-val" id="maxSecVal">60s · 375 patches</span>
+                  </div>
+                  <input id="maxSeconds" type="range" min="15" max="400" step="5" value="60" />
+                  <div class="ctrl-scale"><span>15s</span><span>120s</span><span>240s</span><span>400s</span></div>
+                </div>
+              </div>
+
+              <div class="ctrl-item">
+                <div class="ctrl-top">
+                  <label for="steps">Flow matching steps</label>
+                  <span class="ctrl-val" id="stepsVal">32 steps</span>
+                </div>
+                <input id="steps" type="range" min="12" max="80" step="2" value="32" />
+                <div class="ctrl-scale"><span>Fast draft</span><span>Balanced</span><span>Detail</span></div>
+              </div>
+
+              <div class="ctrl-item">
+                <div class="ctrl-top">
+                  <label for="cfg">Guidance scale (CFG)</label>
+                  <span class="ctrl-val" id="cfgVal">1.5</span>
+                </div>
+                <input id="cfg" type="range" min="0.8" max="4.0" step="0.1" value="1.5" />
+                <div class="ctrl-scale"><span>Loose</span><span>1.5 default</span><span>Strict</span></div>
+              </div>
+
+              <div class="ctrl-item">
+                <div class="ctrl-top">
+                  <label for="seed">Seed</label>
+                  <label class="inline-check">
+                    <input type="checkbox" id="autoRandomSeed" checked />
+                    <span>Auto randomize</span>
+                  </label>
+                </div>
+                <div class="seed-bar">
+                  <input id="seed" type="number" min="0" max="2147483647" placeholder="Random on generate" />
+                  <button type="button" class="quiet-btn" id="randSeedBtn" title="Roll a new seed">Roll</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cot-panel">
+              <div class="toggle-line">
+                <div>
+                  <span class="toggle-title">ABC score planning</span>
+                  <span class="toggle-desc">Writes an internal notation plan before audio synthesis</span>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="cot" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="cot-extra hidden" id="cotExtra">
+                <div class="mini-ctrl">
+                  <div class="ctrl-top"><label for="abcMaxTokens">ABC token cap</label><span class="ctrl-val" id="abcMaxVal">3000</span></div>
+                  <input id="abcMaxTokens" type="range" min="512" max="6000" step="128" value="3000" />
+                </div>
+                <div class="mini-ctrl">
+                  <div class="ctrl-top"><label for="abcTemp">ABC temperature</label><span class="ctrl-val" id="abcTempVal">0.80</span></div>
+                  <input id="abcTemp" type="range" min="0" max="1.5" step="0.05" value="0.8" />
+                </div>
+                <div class="mini-ctrl">
+                  <div class="ctrl-top"><label for="abcTopP">ABC top-p</label><span class="ctrl-val" id="abcTopPVal">0.95</span></div>
+                  <input id="abcTopP" type="range" min="0.2" max="1.0" step="0.05" value="0.95" />
+                </div>
+              </div>
+            </div>
+
+            <details class="adv-details">
+              <summary>Advanced guidance and APG</summary>
+              <div class="adv-body">
+                <div class="mini-ctrl">
+                  <div class="ctrl-top"><label for="minSeconds">Min duration guard</label><span class="ctrl-val" id="minSecVal">1.6s</span></div>
+                  <input id="minSeconds" type="range" min="0" max="60" step="0.8" value="1.6" />
+                </div>
+                <div class="toggle-line compact">
+                  <span>Use CFG-Zero* scaling</span>
+                  <label class="switch">
+                    <input type="checkbox" id="cfgZeroStar" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div class="mini-ctrl">
+                  <div class="ctrl-top"><label for="apgSwitch">APG switch ratio</label><span class="ctrl-val" id="apgVal">0.50</span></div>
+                  <input id="apgSwitch" type="range" min="0" max="1" step="0.05" value="0.5" />
+                </div>
+                <div class="mini-ctrl">
+                  <div class="ctrl-top"><label for="apgEta">APG parallel eta</label><span class="ctrl-val" id="apgEtaVal">0.00</span></div>
+                  <input id="apgEta" type="range" min="0" max="1" step="0.05" value="0" />
+                </div>
+                <div class="mini-ctrl">
+                  <div class="ctrl-top"><label for="apgMomentum">APG momentum</label><span class="ctrl-val" id="apgMomVal">-0.50</span></div>
+                  <input id="apgMomentum" type="range" min="-1" max="0.5" step="0.05" value="-0.5" />
+                </div>
+                <div class="mini-ctrl">
+                  <div class="ctrl-top"><label for="apgNorm">APG norm clip (0 off)</label><span class="ctrl-val" id="apgNormVal">0.00</span></div>
+                  <input id="apgNorm" type="range" min="0" max="4" step="0.1" value="0" />
+                </div>
+              </div>
+            </details>
+
+            <button class="generate-btn" id="generateBtn">
+              <span class="rec-dot" aria-hidden="true"></span>
+              <span>Generate 48 kHz track</span>
+            </button>
+
+            <!-- Live Render Monitor -->
+            <div class="monitor-box hidden" id="monitorBox">
+              <div class="mon-top">
+                <span class="mon-stage" id="monStage">Synthesizing</span>
+                <span class="mon-time" id="monTime">0.0s</span>
+              </div>
+              <div class="mon-msg" id="monMsg">Preparing model...</div>
+              <div class="mon-progress"><div class="mon-fill" id="monFill"></div></div>
+              <div class="mon-meta">
+                <span id="monAudioSec">0.0s decoded</span>
+                <span id="monEta">ETA calculating...</span>
+              </div>
+              <div class="mon-actions">
+                <button type="button" class="quiet-btn" id="livePreviewBtn" disabled>Preview live</button>
+                <button type="button" class="quiet-btn" id="savePartialBtn" disabled>Stop and save</button>
+                <button type="button" class="quiet-btn danger-text" id="cancelJobBtn">Cancel</button>
+              </div>
+            </div>
+
+            <!-- Queue List -->
+            <div class="queue-box hidden" id="queueBox">
+              <div class="inline-lbl-row">
+                <span class="field-lbl">Up next</span>
+              </div>
+              <div id="queueList" class="queue-list"></div>
+            </div>
+          </div>
+
+          <!-- Compact Recent Takes -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Recent takes</h2>
+              <button class="quiet-btn" id="viewAllLibBtn">Open library</button>
+            </div>
+            <div class="recent-list" id="recentList"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 2: SOUND ARCHITECT (Guided Prompt Builder) -->
+    <section class="view-pane hidden" id="view-architect">
+      <div class="architect-layout">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Sound Architect</h2>
+            <button class="quiet-btn" id="archRandomBtn">Shuffle recipe</button>
+          </div>
+          <p class="panel-desc">Shape each sonic ingredient below to compile a cohesive natural-language paragraph tuned for GroovaMusic Producer.</p>
+
+          <div class="arch-grid">
+            <div class="arch-field">
+              <label class="field-lbl" for="archGenre">Genre and style</label>
+              <select id="archGenre">
+                <option value="Bedroom Neo-Soul">Bedroom Neo-Soul</option>
+                <option value="Indie Synth-Pop">Indie Synth-Pop</option>
+                <option value="Dark electro and atmospheric analog synth rock">Dark electro / Analog synth rock</option>
+                <option value="Warm acoustic Americana folk">Americana Folk</option>
+                <option value="Tight brass-driven funk">Brass Funk</option>
+                <option value="Smooth soulful R&B">Soulful R&amp;B</option>
+                <option value="Playful small-combo swing jazz">Playful Swing Jazz</option>
+                <option value="Breezy classic Bossa Nova">Classic Bossa Nova</option>
+                <option value="Warm Midtempo Alternative Rock">Midtempo Rock</option>
+                <option value="Atmospheric Lo-Fi Jazz Fusion">Lo-Fi Jazz Fusion</option>
+                <option value="Cinematic Post-Rock">Cinematic Post-Rock</option>
+                <option value="Gentle Mandarin folk ballad">Mandarin Folk Ballad</option>
+                <option value="Dusty Golden-Era Boom Bap Hip-Hop">Boom Bap Hip-Hop</option>
+                <option value="Nocturnal Trip-Hop">Nocturnal Trip-Hop</option>
+              </select>
+            </div>
+
+            <div class="arch-field">
+              <div class="inline-lbl-row">
+                <label class="field-lbl" for="archBpm">Tempo (BPM)</label>
+                <button type="button" class="quiet-btn" id="tapTempoBtn" title="Tap repeatedly to set BPM">Tap tempo</button>
+              </div>
+              <div class="bpm-row">
+                <input id="archBpm" type="range" min="60" max="180" step="1" value="96" />
+                <span class="bpm-readout" id="archBpmVal">96 BPM</span>
+              </div>
+            </div>
+
+            <div class="arch-field">
+              <label class="field-lbl" for="archGroove">Groove and pulse</label>
+              <select id="archGroove">
+                <option value="laid-back sixteenth-note pocket">Laid-back sixteenth-note pocket</option>
+                <option value="unhurried, tender pulse">Unhurried, tender pulse</option>
+                <option value="crisp, driving forward groove">Crisp, driving forward groove</option>
+                <option value="ghosted swinging bounce">Ghosted swinging bounce</option>
+                <option value="hypnotic steady pulse">Hypnotic steady pulse</option>
+                <option value="syncopated coastal sway">Syncopated coastal sway</option>
+              </select>
+            </div>
+
+            <div class="arch-field">
+              <label class="field-lbl" for="archRoom">Production and room tone</label>
+              <select id="archRoom">
+                <option value="natural acoustic room tone and close, dry vocals">Close dry studio</option>
+                <option value="subtle tape saturation, restrained mastering, and warm room ambience">Warm analog tape</option>
+                <option value="soft vintage room ambience with gentle stereo width">Vintage room</option>
+                <option value="spacious cinematic reverb fading into silence">Spacious cinematic hall</option>
+                <option value="lo-fi warm vinyl texture and soft brushed highs">Lo-fi warmth</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="arch-block">
+            <span class="field-lbl">Instrumentation palette</span>
+            <div class="multi-grid" id="archInstruments"></div>
+          </div>
+
+          <div class="arch-block">
+            <div class="inline-lbl-row">
+              <span class="field-lbl">Vocal profile</span>
+              <div class="seg-group compact" id="archVocalMode">
+                <button type="button" class="seg-btn active" data-vmode="vocal">Vocals</button>
+                <button type="button" class="seg-btn" data-vmode="instrumental">Instrumental</button>
+              </div>
+            </div>
+            <div class="arch-grid" id="archVocalFields">
+              <div class="arch-field">
+                <label class="field-lbl" for="archVoice">Lead voice</label>
+                <select id="archVoice">
+                  <option value="clear, intimate female lead vocal">Intimate female lead</option>
+                  <option value="smoky, weathered female alto">Smoky female alto</option>
+                  <option value="breathy, youthful female lead">Breathy youthful female</option>
+                  <option value="bright female mezzo, airy and conversational">Playful female mezzo</option>
+                  <option value="husky male vocal in a natural mid-low register">Husky male mid-low</option>
+                  <option value="clear English male lead in the pocket">Clear male pocket</option>
+                  <option value="velvet male baritone">Velvet male baritone</option>
+                </select>
+              </div>
+              <div class="arch-field">
+                <label class="field-lbl" for="archLang">Vocal language</label>
+                <select id="archLang">
+                  <option value="English">English</option>
+                  <option value="Mandarin">Mandarin Chinese</option>
+                </select>
+              </div>
+              <div class="arch-field full-span">
+                <label class="field-lbl" for="archDelivery">Dynamic arc and delivery</label>
+                <select id="archDelivery">
+                  <option value="close conversational verses opening into a tender sustained chorus with light doubles">Conversational verse to tender chorus</option>
+                  <option value="intimate close-miked verses swelling into a wide anthemic chorus with stacked harmonies">Intimate verse to wide stacked chorus</option>
+                  <option value="clipped rhythmic verses leaving space for answering echoes on the hook">Clipped verses with hook echoes</option>
+                  <option value="raw unretouched early-take phrasing with natural breaths and slight pitch bends">Raw unretouched early-take emotion</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="panel architect-preview">
+          <h2 class="panel-title">Compiled prompt</h2>
+          <p class="panel-desc">Preview how your selections translate into Producer's preferred paragraph structure.</p>
+          <textarea id="archOutput" rows="8" readonly></textarea>
+          <div class="arch-actions">
+            <button type="button" class="generate-btn" id="applyArchBtn">Send to Studio composer</button>
+            <button type="button" class="quiet-btn" id="copyArchBtn">Copy text</button>
+          </div>
+
+          <div class="guide-divider"></div>
+          <h3 class="sub-heading">Notes from GroovaMusic docs</h3>
+          <ul class="clean-list">
+            <li>Describe how instruments shift from verse into chorus rather than listing naked keywords.</li>
+            <li>Keep lyrics in short singable lines separated by lowercase tags like <code>[verse]</code> and <code>[chorus]</code>.</li>
+            <li>Always close with <code>[outro]</code> so the stop predictor winds down cleanly.</li>
+            <li>For pure instrumentals, combine <code>pure instrumental, no vocals</code> with <code>[instrumental]</code> lyrics.</li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 3: LIBRARY / CRATE -->
+    <section class="view-pane hidden" id="view-library">
+      <div class="panel">
+        <div class="library-toolbar">
+          <h2 class="panel-title">Tape library</h2>
+          <div class="lib-controls">
+            <input id="libSearch" type="search" placeholder="Search title, style, or lyrics..." aria-label="Search library" />
+            <div class="seg-group compact" id="libFilter">
+              <button type="button" class="seg-btn active" data-filter="all">All</button>
+              <button type="button" class="seg-btn" data-filter="favorites">Favorites</button>
+              <button type="button" class="seg-btn" data-filter="instrumental">Instrumental</button>
+              <button type="button" class="seg-btn" data-filter="cot">ABC Score</button>
+            </div>
+            <button type="button" class="quiet-btn" id="refreshHistBtn">Refresh</button>
+          </div>
+        </div>
+
+        <div class="ab-compare-bar hidden" id="abCompareBar">
+          <span>Compare slot A: <strong id="compareSlotA">None</strong></span>
+          <span class="compare-sep">vs</span>
+          <span>Slot B: <strong id="compareSlotB">None</strong></span>
+          <button type="button" class="quiet-btn" id="comparePlayA">Play A</button>
+          <button type="button" class="quiet-btn" id="comparePlayB">Play B</button>
+          <button type="button" class="quiet-btn" id="compareClear">Clear</button>
+        </div>
+
+        <div class="library-grid" id="libraryGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Keyboard Shortcuts Dialog -->
+  <dialog class="studio-dialog" id="shortcutsDialog">
+    <div class="dialog-head">
+      <h2>Keyboard shortcuts</h2>
+      <button type="button" class="quiet-btn" id="closeShortcutsBtn">Close</button>
+    </div>
+    <div class="shortcut-rows">
+      <div><kbd>Space</kbd><span>Play or pause current track</span></div>
+      <div><kbd>Arrow Left / Right</kbd><span>Seek backward or forward 5 seconds</span></div>
+      <div><kbd>L</kbd><span>Toggle track loop</span></div>
+      <div><kbd>Ctrl / Cmd + Enter</kbd><span>Generate 48 kHz stereo track</span></div>
+      <div><kbd>1 / 2 / 3</kbd><span>Switch Studio, Architect, or Library view</span></div>
+    </div>
+    <p class="dialog-foot">GroovaMusic Academic Research License. Localhost only on 127.0.0.1.</p>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

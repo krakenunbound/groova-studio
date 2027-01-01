@@ -1,0 +1,22 @@
+# External model & upstream inference code (not MIT — downloaded separately)
+repo/
+models/
+
+# Local runtime & generated audio
+.venv/
+.hf-cache/
+.pip-cache/
+.uv-cache/
+outputs/
+*.wav
+*.flac
+*.mp3
+history.json
+*.log
+
+# Python / OS
+__pycache__/
+*.py[cod]
+.env
+.DS_Store
+Thumbs.db

@@ -1744,7 +1744,12 @@
       const dot = $("modelDot");
       dot.className = "status-dot " + st.model_status;
       if (st.model_status === "ready") {
-        $("modelText").textContent = `Ready · ${st.attn_backend}`;
+        const tier = st.accel?.active_tier || st.attn_backend;
+        $("modelText").textContent = `Ready · ${tier}`;
+        const wrap = $("modelStatusWrap");
+        if (wrap && st.accel?.notes?.length) {
+          wrap.title = `Acceleration: ${tier} | ${st.accel.notes.join(" · ")}`;
+        }
       } else if (st.model_status === "error") {
         $("modelText").textContent = "Model load error";
       } else {

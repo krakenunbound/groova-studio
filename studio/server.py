@@ -49,6 +49,7 @@ model_status = "loading"  # loading | ready | error
 model_error: str | None = None
 model_load_sec: float | None = None
 attn_backend = "unknown"
+accel_info: dict[str, Any] = {"active_tier": "detecting", "notes": []}
 gpu_name = "Unknown GPU"
 abc_enabled = True
 max_combined_length = MAX_COMBINED_LENGTH
@@ -325,27 +326,40 @@ def _compute_token_budget(
 
 
 def _load_model_worker() -> None:
-    global model_pipe, model_status, model_error, model_load_sec, attn_backend, gpu_name
+    global model_pipe, model_status, model_error, model_load_sec, attn_backend, accel_info, gpu_name
     global abc_enabled, max_combined_length
     try:
         import torch
         from groova import GroovaMusic
-        from groova.model.qwen import _has_flash_attn_2
 
-        if torch.cuda.is_available():
-            gpu_name = torch.cuda.get_device_name(0)
-        attn_backend = "flash_attention_2" if _has_flash_attn_2() else "sdpa"
+        studio_str = str(STUDIO_DIR)
+        if studio_str not in sys.path:
+            sys.path.insert(0, studio_str)
+        import accel
+
+        caps = accel.detect_capabilities()
+        if caps["cuda"]:
+            gpu_name = caps["gpu_name"]
+        attn_backend = caps["attn_backend"]
+        backend_choice = accel.choose_groova_backend(caps)
+
         t0 = time.perf_counter()
-        pipe = GroovaMusic(MODEL_DIR, backend="native")
+        pipe = GroovaMusic(MODEL_DIR, backend=backend_choice)
+        info = accel.apply_auto_optimizations(pipe, caps, backend_choice)
         elapsed = round(time.perf_counter() - t0, 2)
         with state_lock:
             model_pipe = pipe
             model_load_sec = elapsed
             model_status = "ready"
             model_error = None
+            accel_info = info
             abc_enabled = bool(getattr(pipe.model.config, "abc_enabled", True))
             max_combined_length = int(getattr(pipe.model.config, "max_length", MAX_COMBINED_LENGTH))
-        print(f"[Groova Studio] Model loaded in {elapsed}s (attn={attn_backend}, gpu={gpu_name})", flush=True)
+        print(
+            f"[Groova Studio] Model loaded in {elapsed}s "
+            f"(accel={info['active_tier']}, attn={attn_backend}, gpu={gpu_name})",
+            flush=True,
+        )
     except Exception as exc:
         with state_lock:
             model_status = "error"
@@ -634,6 +648,7 @@ def api_status() -> dict[str, Any]:
             "model_error": model_error,
             "model_load_sec": model_load_sec,
             "attn_backend": attn_backend,
+            "accel": accel_info,
             "abc_enabled": abc_enabled,
             "max_length": max_combined_length,
             "patch_seconds": PATCH_SECONDS,

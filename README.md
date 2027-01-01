@@ -15,6 +15,9 @@ A local web GUI for running **Ant Group inclusionAI's GroovaMusic Producer** (48
   - Switchable **Waveform**, **64-band Spectrum Analyzer** (with peak-hold caps), and **Stereo Lissajous Phase Scope** via Web Audio API
   - Real L/R stereo VU meters, bass-reactive ambient glow, **A-B loop pins**, **0.75x to 2.0x playback speed**, loop toggle, and click/drag seeking
   - Expandable **Sheet** drawer for **Lyrics**, **ABC Score** (download `.abc`), **Synthesis Recipe**, and persistent per-track listening notes
+- **Auto-Detected Hardware Acceleration (`studio/accel.py`)**
+  - Automatically picks the fastest available backend with zero changes to upstream `repo/`: **SGLang + FA2** (Linux) → **`torch.compile`** (when Triton is available) → **native PyTorch `torch.cuda.CUDAGraph()`** on the FlowHead DiT (Windows/Linux, zero extra dependencies) → **eager SDPA** fallback
+  - Always enables cached `history_mask`, reused CFG scratch buffers, and TF32 fast math on Ampere+ GPUs (override anytime with `GROOVA_ACCEL=auto|sglang|compile|cudagraph|eager`)
 - **Smart Auto Duration & Full Model Controls**
   - **Auto duration** toggle (on by default) lets GroovaMusic's native stop predictor decide when to finish, with automatic clamping inside the model's `9000` combined context budget (especially handy with ABC score planning enabled)
   - Full access to `seed`, `max_seconds`, `min_seconds`, `inference_timesteps`, `cfg_value`, `cot`, `abc_max_tokens`, `abc_temperature`, `abc_top_p`, `use_cfg_zero_star`, `apg_switch_ratio`, `apg_eta`, `apg_momentum`, and `apg_norm_threshold`

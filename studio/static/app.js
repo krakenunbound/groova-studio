@@ -1848,14 +1848,32 @@
     $("monTime").textContent = `${job.elapsed_sec}s elapsed`;
     $("monMsg").textContent = job.message || job.status;
     $("monAudioSec").textContent = job.auto_duration
-      ? `${job.audio_sec_generated.toFixed(1)}s decoded (auto, max ${Math.round(job.max_seconds)}s)`
-      : `${job.audio_sec_generated.toFixed(1)}s / ${job.max_seconds}s decoded`;
-    $("monEta").textContent =
-      job.auto_duration && job.status === "generating"
-        ? "Auto end"
-        : job.eta_sec !== null && job.status === "generating"
-        ? `ETA ${fmtEta(job.eta_sec)}`
-        : "";
+      ? `${job.audio_sec_generated.toFixed(1)}s decoded (auto)`
+      : job.max_seconds >= 390
+      ? `${job.audio_sec_generated.toFixed(1)}s decoded (up to ${Math.round(job.max_seconds)}s)`
+      : `${job.audio_sec_generated.toFixed(1)}s / ${Math.round(job.max_seconds)}s decoded`;
+
+    if (job.status !== "generating") {
+      $("monEta").textContent = "";
+    } else if (job.audio_sec_generated < 4.0) {
+      $("monEta").textContent = "Measuring speed...";
+    } else if (job.auto_duration) {
+      const estLen = estimateSongSeconds($("lyrics").value, $("stylePrompt").value);
+      const speedTxt = job.speed_x_rt ? `${job.speed_x_rt.toFixed(2)}x RT` : "";
+      if (job.audio_sec_generated < estLen - 4 && job.speed_x_rt) {
+        const left = (estLen - job.audio_sec_generated) * job.speed_x_rt;
+        $("monEta").textContent = `${speedTxt} · ~${fmtTime(left)} left`;
+      } else {
+        $("monEta").textContent = speedTxt ? `${speedTxt} · Wrapping up...` : "Wrapping up...";
+      }
+    } else if (job.max_seconds >= 390) {
+      $("monEta").textContent = job.speed_x_rt ? `${job.speed_x_rt.toFixed(2)}x RT` : "";
+    } else if (job.eta_sec !== null) {
+      const speedTxt = job.speed_x_rt ? `${job.speed_x_rt.toFixed(2)}x RT · ` : "";
+      $("monEta").textContent = `${speedTxt}~${fmtTime(job.eta_sec)} left`;
+    } else {
+      $("monEta").textContent = "";
+    }
 
     if (job.status === "generating") {
       document.title = `${job.audio_sec_generated.toFixed(0)}s · Groova Studio`;

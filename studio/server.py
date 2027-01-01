@@ -374,15 +374,12 @@ def _serialize_job(job: dict[str, Any], include_peaks: bool = True) -> dict[str,
     audio_sec = job.get("audio_sec_generated", 0.0)
     max_sec = job["req"]["max_seconds"]
     eta_sec = None
-    if job["status"] == "generating":
-        if audio_sec >= 4.0 and elapsed > 1.0:
-            rate = elapsed / audio_sec
+    speed_x_rt = None
+    if job["status"] == "generating" and audio_sec >= 4.0 and elapsed > 1.0:
+        rate = elapsed / audio_sec
+        speed_x_rt = round(rate, 2)
+        if not job["req"].get("auto_duration", False):
             eta_sec = round(max(0.0, (max_sec - audio_sec) * rate), 1)
-        else:
-            steps = job["req"]["inference_timesteps"]
-            fast_rt = 1.45 if accel_info.get("active_tier") in ("cudagraph", "compile", "sglang") else 3.4
-            est_rate = fast_rt * (steps / 40.0)
-            eta_sec = round(max(0.0, max_sec * est_rate - elapsed), 1)
     out = {
         "id": job["id"],
         "title": job["req"]["title"] or "Untitled Track",
@@ -390,6 +387,7 @@ def _serialize_job(job: dict[str, Any], include_peaks: bool = True) -> dict[str,
         "stage": job.get("stage", "queued"),
         "elapsed_sec": elapsed,
         "eta_sec": eta_sec,
+        "speed_x_rt": speed_x_rt,
         "audio_sec_generated": audio_sec,
         "max_seconds": max_sec,
         "chunks_done": job.get("chunks_done", 0),

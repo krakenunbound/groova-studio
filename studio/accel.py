@@ -374,8 +374,40 @@ def install_solve_euler_scratch(feat_decoder: nn.Module) -> bool:
     return True
 
 
+def ensure_target_dtype(pipe: Any, caps: dict[str, Any]) -> str | None:
+    """Restore model.config.dtype (e.g. bfloat16) if load_state_dict(assign=True) left F32 weights.
+
+    Keeps the MSVAE decoder in float32 for audio quality, matching upstream groova.py.
+    """
+    model = getattr(pipe, "model", None)
+    cfg = getattr(model, "config", None)
+    if model is None or cfg is None or not caps.get("cuda"):
+        return None
+    dtype_name = getattr(cfg, "dtype", None)
+    if not dtype_name or not hasattr(torch, dtype_name):
+        return None
+    target_dtype = getattr(torch, dtype_name)
+    if target_dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported():
+        target_dtype = torch.float16
+    try:
+        curr_dtype = next(model.parameters()).dtype
+    except StopIteration:
+        return None
+    if curr_dtype == target_dtype:
+        return None
+    msvae_ref = getattr(model, "msvae", None)
+    model.msvae = None
+    try:
+        model.to(dtype=target_dtype)
+    finally:
+        model.msvae = msvae_ref
+    torch.cuda.empty_cache()
+    return f"cast {str(curr_dtype).replace('torch.', '')} -> {str(target_dtype).replace('torch.', '')}"
+
+
 def apply_auto_optimizations(pipe: Any, caps: dict[str, Any], backend_used: str) -> dict[str, Any]:
     """Apply the best available runtime optimizations to a loaded GroovaMusic pipe."""
+    dtype_note = ensure_target_dtype(pipe, caps)
     tf32 = enable_gpu_fast_math(caps)
     tier = caps["preferred_tier"]
     mask_cached = False
@@ -384,6 +416,8 @@ def apply_auto_optimizations(pipe: Any, caps: dict[str, Any], backend_used: str)
     compiled_enabled = False
     active_tier = "sglang" if backend_used == "sglang" else "eager"
     notes: list[str] = []
+    if dtype_note:
+        notes.append(dtype_note)
 
     model = getattr(pipe, "model", None)
     feat_decoder = getattr(model, "feat_decoder", None) if model is not None else None

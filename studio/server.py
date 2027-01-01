@@ -380,7 +380,8 @@ def _serialize_job(job: dict[str, Any], include_peaks: bool = True) -> dict[str,
             eta_sec = round(max(0.0, (max_sec - audio_sec) * rate), 1)
         else:
             steps = job["req"]["inference_timesteps"]
-            est_rate = 3.6 * (steps / 40.0)
+            fast_rt = 1.45 if accel_info.get("active_tier") in ("cudagraph", "compile", "sglang") else 3.4
+            est_rate = fast_rt * (steps / 40.0)
             eta_sec = round(max(0.0, max_sec * est_rate - elapsed), 1)
     out = {
         "id": job["id"],

@@ -26,6 +26,7 @@
   let tokenTimer = null;
   let draftTimer = null;
   let lastBudget = null;
+  let activeAccelTier = "eager";
   let archVocalMode = "vocal";
   let tapTimes = [];
   const DRAFT_KEY = "groova_studio_draft_v1";
@@ -181,7 +182,7 @@
     },
     {
       title: "Harbor Brass Parade",
-      style: "Tight brass-driven funk at 102 BPM with crisp pocket drums, rubbery bass, clavinet stabs, and warm trombone answers opening into a jubilant horn chorus. Clear English male lead in the pocket with clipped verses and call-and-response hooks.",
+      style: "Constant 102 BPM. New Orleans Second-Line Funk. Ghosted parade snare, syncopated sousaphone, clavinet stabs, and warm trombone answers opening into a jubilant horn chorus. Clear English male lead in the pocket with clipped verses and call-and-response hooks.",
       lyrics: "[intro]\n\n[verse]\nMorning ferry whistles on the bay\nSunlit cobbles waking up the day\nSnare drum rolls from alley to the square\nEverybody leaning in the air\n\n[chorus]\nSound the horn and let the river roll\nFeel that rhythm waking up your soul\nStep in time and pass the beat along\nEvery street becomes a brass-band song\n\n[inst]\n\n[outro]",
     },
     {
@@ -1013,9 +1014,10 @@
     $("cotExtra").classList.toggle("hidden", !cot);
     $("bAbcWrap").classList.toggle("hidden", !cot);
 
-    // Calibrated against local RTX 3090 baseline (~3.6x RT at 40 steps)
+    // Calibrated against local RTX 3090 real benchmarks (~1.4x RT w/ bf16+cudagraph at 40 steps, ~3.4x eager)
     const refSec = autoDur ? Math.min(capSec, estLen) : maxSec;
-    const estSec = refSec * 3.6 * (steps / 40) + (cot ? 24 : 0);
+    const baseRt = ["cudagraph", "compile", "sglang"].includes(activeAccelTier) ? 1.45 : 3.4;
+    const estSec = refSec * baseRt * (steps / 40) + (cot ? 18 : 0);
     $("etaEstimate").textContent = autoDur ? `Est. ${fmtEta(estSec)} (auto)` : `Est. ${fmtEta(estSec)}`;
     scheduleTokenize();
     scheduleSaveDraft();
@@ -1745,6 +1747,10 @@
       dot.className = "status-dot " + st.model_status;
       if (st.model_status === "ready") {
         const tier = st.accel?.active_tier || st.attn_backend;
+        if (tier !== activeAccelTier) {
+          activeAccelTier = tier;
+          updateControlReadouts();
+        }
         $("modelText").textContent = `Ready · ${tier}`;
         const wrap = $("modelStatusWrap");
         if (wrap && st.accel?.notes?.length) {

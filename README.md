@@ -17,7 +17,9 @@ A local web GUI for running **Ant Group inclusionAI's GroovaMusic Producer** (48
   - Expandable **Sheet** drawer for **Lyrics**, **ABC Score** (download `.abc`), **Synthesis Recipe**, and persistent per-track listening notes
 - **Auto-Detected Hardware Acceleration (`studio/accel.py`)**
   - Automatically picks the fastest available backend with zero changes to upstream `repo/`: **SGLang + FA2** (Linux) → **`torch.compile`** (when Triton is available) → **native PyTorch `torch.cuda.CUDAGraph()`** on the FlowHead DiT (Windows/Linux, zero extra dependencies) → **eager SDPA** fallback
-  - Always enables cached `history_mask`, reused CFG scratch buffers, and TF32 fast math on Ampere+ GPUs (override anytime with `GROOVA_ACCEL=auto|sglang|compile|cudagraph|eager`)
+  - Restores `config.dtype` (`bfloat16`, keeping `msvae` in `float32`) if a `safe_open` / `assign=True` Windows patch accidentally left `F32` weights in VRAM — nearly halving VRAM (`~11.8 GB → ~6.2 GB`) and unlocking full Tensor Core speed
+  - Enables cached `history_mask`, reused CFG scratch buffers, and TF32 fast math on Ampere+ GPUs (override anytime with `GROOVA_ACCEL=auto|sglang|compile|cudagraph|eager`)
+  - Measured on an RTX 3090 (12s stereo clip): **40 steps `44.17s → 16.68s` (`2.65×` faster)**, **20 steps `31.05s → 9.82s` (`3.16×` faster, `0.82×` real-time)**, **`0.0` bit-exact FlowHead solver parity**
 - **Smart Auto Duration & Full Model Controls**
   - **Auto duration** toggle (on by default) lets GroovaMusic's native stop predictor decide when to finish, with automatic clamping inside the model's `9000` combined context budget (especially handy with ABC score planning enabled)
   - Full access to `seed`, `max_seconds`, `min_seconds`, `inference_timesteps`, `cfg_value`, `cot`, `abc_max_tokens`, `abc_temperature`, `abc_top_p`, `use_cfg_zero_star`, `apg_switch_ratio`, `apg_eta`, `apg_momentum`, and `apg_norm_threshold`

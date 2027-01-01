@@ -14,6 +14,7 @@ import time
 import traceback
 import uuid
 import wave
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,41 @@ from pydantic import BaseModel, Field
 PATCH_SECONDS = 0.16  # 4 frames at 25 Hz = 160 ms per acoustic patch
 MAX_COMBINED_LENGTH = 9000
 
-app = FastAPI(title="Groova Studio", docs_url="/api/docs")
+shutdown_event = threading.Event()
+_watchdog_started = False
+
+
+def _request_shutdown(force_after: float = 2.0) -> None:
+    global _watchdog_started
+    shutdown_event.set()
+    with state_lock:
+        if current_job is not None:
+            current_job["cancel_requested"] = True
+            current_job["keep_partial"] = False
+        for j in queued_jobs:
+            j["cancel_requested"] = True
+            j["status"] = "cancelled"
+        queued_jobs.clear()
+    if not _watchdog_started:
+        _watchdog_started = True
+        timer = threading.Timer(force_after, lambda: os._exit(0))
+        timer.daemon = True
+        timer.start()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+    _read_history()
+    threading.Thread(target=_load_model_worker, daemon=True).start()
+    threading.Thread(target=_generation_worker, daemon=True).start()
+    try:
+        yield
+    finally:
+        _request_shutdown(force_after=2.0)
+
+
+app = FastAPI(title="Groova Studio", docs_url="/api/docs", lifespan=_lifespan)
 
 # Shared state
 state_lock = threading.Lock()
@@ -228,6 +263,8 @@ def _save_history(items: list[dict[str, Any]]) -> None:
 
 
 def _get_vram_info() -> dict[str, Any]:
+    if shutdown_event.is_set():
+        return {"gpu": gpu_name, "used_mb": None, "total_mb": None}
     try:
         out = subprocess.check_output(
             ["nvidia-smi", "--query-gpu=name,memory.used,memory.total", "--format=csv,noheader,nounits"],
@@ -658,14 +695,6 @@ def _generation_worker() -> None:
             job_queue.task_done()
 
 
-@app.on_event("startup")
-def _startup() -> None:
-    OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
-    _read_history()
-    threading.Thread(target=_load_model_worker, daemon=True).start()
-    threading.Thread(target=_generation_worker, daemon=True).start()
-
-
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -937,7 +966,33 @@ def api_audio_peaks(filename: str, bars: int = Query(default=128, ge=32, le=256)
 
 
 if __name__ == "__main__":
+    import signal
     import uvicorn
 
     port = int(os.environ.get("GROOVA_PORT", "7860"))
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+    config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="info",
+        timeout_graceful_shutdown=2,
+        timeout_keep_alive=3,
+    )
+    server = uvicorn.Server(config)
+
+    def _on_signal(signum, frame):
+        server.should_exit = True
+        _request_shutdown(force_after=2.5)
+
+    for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            try:
+                signal.signal(sig, _on_signal)
+            except Exception:
+                pass
+
+    try:
+        server.run()
+    finally:
+        _request_shutdown(force_after=1.0)

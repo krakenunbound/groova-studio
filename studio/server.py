@@ -367,6 +367,49 @@ def _load_model_worker() -> None:
         traceback.print_exc()
 
 
+def _compute_measured_rt(items: list[dict[str, Any]], active_tier: str) -> float | None:
+    """Compute real median RT factor normalized to 40 steps from matching history runs."""
+    samples: list[float] = []
+    is_accel = active_tier in ("cudagraph", "compile", "sglang")
+    for it in items:
+        dur = it.get("duration_sec") or 0.0
+        gt = it.get("gen_time_sec") or 0.0
+        p = it.get("params") or {}
+        steps = p.get("inference_timesteps") or 40
+        tier = p.get("accel_tier")
+        if dur < 20.0 or gt <= 0.0 or steps <= 0:
+            continue
+        if is_accel and tier not in ("cudagraph", "compile", "sglang"):
+            continue
+        if not is_accel and tier in ("cudagraph", "compile", "sglang"):
+            continue
+        rt_40 = (gt / dur) * (40.0 / float(steps))
+        if 0.3 <= rt_40 <= 12.0:
+            samples.append(rt_40)
+    if not samples:
+        return None
+    samples.sort()
+    return round(samples[len(samples) // 2], 2)
+
+
+def _rolling_speed_rt(job: dict[str, Any], elapsed: float, audio_sec: float) -> float | None:
+    """Steady-state sec-per-audio-sec using recent chunk timestamps (skips warmup chunk 0)."""
+    hist = job.get("chunk_times") or []
+    if len(hist) >= 3:
+        window = hist[-7:]
+        if window[0][0] == 0 and len(window) >= 3:
+            window = window[1:]
+        t0, a0 = window[0][1], window[0][2]
+        t1, a1 = window[-1][1], window[-1][2]
+        da = a1 - a0
+        dt = t1 - t0
+        if da >= 4.0 and dt > 0.5:
+            return round(dt / da, 2)
+    if audio_sec >= 8.0 and elapsed > 1.0:
+        return round(elapsed / audio_sec, 2)
+    return None
+
+
 def _serialize_job(job: dict[str, Any], include_peaks: bool = True) -> dict[str, Any]:
     elapsed = job.get("elapsed_sec", 0.0)
     if job["status"] == "generating" and "started_at" in job:
@@ -375,11 +418,10 @@ def _serialize_job(job: dict[str, Any], include_peaks: bool = True) -> dict[str,
     max_sec = job["req"]["max_seconds"]
     eta_sec = None
     speed_x_rt = None
-    if job["status"] == "generating" and audio_sec >= 4.0 and elapsed > 1.0:
-        rate = elapsed / audio_sec
-        speed_x_rt = round(rate, 2)
-        if not job["req"].get("auto_duration", False):
-            eta_sec = round(max(0.0, (max_sec - audio_sec) * rate), 1)
+    if job["status"] == "generating":
+        speed_x_rt = _rolling_speed_rt(job, elapsed, audio_sec)
+        if speed_x_rt is not None and not job["req"].get("auto_duration", False) and max_sec < 390:
+            eta_sec = round(max(0.0, (max_sec - audio_sec) * speed_x_rt), 1)
     out = {
         "id": job["id"],
         "title": job["req"]["title"] or "Untitled Track",
@@ -493,12 +535,20 @@ def _generation_worker() -> None:
                     chunks.append(cpu_chunk)
                     audio_sec_so_far += cpu_chunk.shape[-1] / float(Msvae.sample_rate)
                     new_peaks = _chunk_peaks(cpu_chunk, bars=8)
+                    now_elapsed = round(time.perf_counter() - t0, 2)
                     with state_lock:
                         job["chunks"] = chunks
                         job["audio_sec_generated"] = round(audio_sec_so_far, 2)
                         job["chunks_done"] = idx + 1
                         job["stage"] = "synthesizing"
-                        job["elapsed_sec"] = round(time.perf_counter() - t0, 1)
+                        job["elapsed_sec"] = round(now_elapsed, 1)
+                        ct = job.get("chunk_times")
+                        if ct is None:
+                            ct = []
+                            job["chunk_times"] = ct
+                        ct.append((idx, now_elapsed, audio_sec_so_far))
+                        if len(ct) > 16:
+                            del ct[:-16]
                         job["peaks"] = job.get("peaks", []) + new_peaks
                         job["message"] = f"Decoded {audio_sec_so_far:.1f}s of 48 kHz stereo audio..."
                         if job.get("cancel_requested"):
@@ -555,6 +605,7 @@ def _generation_worker() -> None:
                 "abc_score": job.get("abc_score"),
                 "abc_truncated": job.get("abc_truncated", False),
                 "params": {
+                    "accel_tier": accel_info.get("active_tier"),
                     "auto_duration": req.get("auto_duration", False),
                     "max_seconds": req["max_seconds"],
                     "min_seconds": req["min_seconds"],
@@ -642,12 +693,16 @@ def api_status() -> dict[str, Any]:
             }
             for j in queued_jobs
         ]
+        tier = accel_info.get("active_tier", "eager")
+        with history_lock:
+            measured_rt_40 = _compute_measured_rt(_read_history(), tier)
         return {
             "model_status": model_status,
             "model_error": model_error,
             "model_load_sec": model_load_sec,
             "attn_backend": attn_backend,
             "accel": accel_info,
+            "measured_rt_40": measured_rt_40,
             "abc_enabled": abc_enabled,
             "max_length": max_combined_length,
             "patch_seconds": PATCH_SECONDS,

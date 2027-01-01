@@ -27,6 +27,7 @@
   let draftTimer = null;
   let lastBudget = null;
   let activeAccelTier = "eager";
+  let measuredRt40 = null;
   let archVocalMode = "vocal";
   let tapTimes = [];
   const DRAFT_KEY = "groova_studio_draft_v1";
@@ -59,12 +60,16 @@
     if (low.includes("[instrumental]")) return 95;
     const sections = parseSections(lyricsText);
     const lines = sections.reduce((acc, s) => acc + s.lines, 0);
-    const instCount = sections.filter((s) => s.cls === "arr-inst" || s.cls === "arr-intro" || s.cls === "arr-outro").length;
+    // Only count true empty instrumental sections (intro/inst/outro with no sung lines)
+    const emptyInstCount = sections.filter(
+      (s) => (s.cls === "arr-inst" || s.cls === "arr-intro" || s.cls === "arr-outro") && s.lines === 0
+    ).length;
     const bpmMatch = (styleText || "").match(/(\d{2,3})\s*bpm/i);
-    const bpm = bpmMatch ? Math.max(60, Math.min(180, Number(bpmMatch[1]))) : 100;
-    const tempoScale = 100 / bpm;
-    const raw = (lines * 4.4 + instCount * 8 + 10) * Math.max(0.72, Math.min(1.38, tempoScale));
-    return Math.round(Math.max(25, Math.min(360, raw)));
+    const bpm = bpmMatch ? Math.max(60, Math.min(180, Number(bpmMatch[1]))) : 108;
+    // Calibrated against real GroovaMusic output (73 sung lines ≈ 296.6s -> ~3.9s/line at ~110 BPM)
+    const tempoScale = Math.max(0.78, Math.min(1.3, 108 / bpm));
+    const raw = (lines * 3.9 + emptyInstCount * 6 + 6) * tempoScale;
+    return Math.round(Math.max(20, Math.min(390, raw)));
   }
 
   function scheduleSaveDraft() {
@@ -1014,9 +1019,11 @@
     $("cotExtra").classList.toggle("hidden", !cot);
     $("bAbcWrap").classList.toggle("hidden", !cot);
 
-    // Calibrated against local RTX 3090 real benchmarks (~1.4x RT w/ bf16+cudagraph at 40 steps, ~3.4x eager)
+    // Uses real measured steady-state RT from history when available; otherwise calibrated full-song default
+    // (RTX 3090 full 5-min song w/ bf16+cudagraph @ 40 steps measured ~1.85x RT steady-state; eager F32 ~3.25x RT)
     const refSec = autoDur ? Math.min(capSec, estLen) : maxSec;
-    const baseRt = ["cudagraph", "compile", "sglang"].includes(activeAccelTier) ? 1.45 : 3.4;
+    const fallbackRt = ["cudagraph", "compile", "sglang"].includes(activeAccelTier) ? 1.85 : 3.25;
+    const baseRt = measuredRt40 || fallbackRt;
     const estSec = refSec * baseRt * (steps / 40) + (cot ? 18 : 0);
     $("etaEstimate").textContent = autoDur ? `Est. ${fmtEta(estSec)} (auto)` : `Est. ${fmtEta(estSec)}`;
     scheduleTokenize();
@@ -1747,8 +1754,10 @@
       dot.className = "status-dot " + st.model_status;
       if (st.model_status === "ready") {
         const tier = st.accel?.active_tier || st.attn_backend;
-        if (tier !== activeAccelTier) {
+        const newRt = typeof st.measured_rt_40 === "number" ? st.measured_rt_40 : null;
+        if (tier !== activeAccelTier || newRt !== measuredRt40) {
           activeAccelTier = tier;
+          measuredRt40 = newRt;
           updateControlReadouts();
         }
         $("modelText").textContent = `Ready · ${tier}`;
@@ -1856,30 +1865,38 @@
     if (job.status !== "generating") {
       $("monEta").textContent = "";
     } else if (job.audio_sec_generated < 4.0) {
-      $("monEta").textContent = "Measuring speed...";
+      $("monEta").textContent = "Starting up...";
     } else if (job.auto_duration) {
       const estLen = estimateSongSeconds($("lyrics").value, $("stylePrompt").value);
       const speedTxt = job.speed_x_rt ? `${job.speed_x_rt.toFixed(2)}x RT` : "";
       if (job.audio_sec_generated < estLen - 4 && job.speed_x_rt) {
         const left = (estLen - job.audio_sec_generated) * job.speed_x_rt;
-        $("monEta").textContent = `${speedTxt} · ~${fmtTime(left)} left`;
+        $("monEta").textContent = `${speedTxt} · ~${fmtTime(left)} est left`;
       } else {
         $("monEta").textContent = speedTxt ? `${speedTxt} · Wrapping up...` : "Wrapping up...";
       }
     } else if (job.max_seconds >= 390) {
-      $("monEta").textContent = job.speed_x_rt ? `${job.speed_x_rt.toFixed(2)}x RT` : "";
+      const estLen = estimateSongSeconds($("lyrics").value, $("stylePrompt").value);
+      const speedTxt = job.speed_x_rt ? `${job.speed_x_rt.toFixed(2)}x RT` : "";
+      if (job.audio_sec_generated < estLen - 4 && job.speed_x_rt) {
+        const left = (estLen - job.audio_sec_generated) * job.speed_x_rt;
+        $("monEta").textContent = `${speedTxt} · ~${fmtTime(left)} est left`;
+      } else {
+        $("monEta").textContent = speedTxt;
+      }
     } else if (job.eta_sec !== null) {
       const speedTxt = job.speed_x_rt ? `${job.speed_x_rt.toFixed(2)}x RT · ` : "";
       $("monEta").textContent = `${speedTxt}~${fmtTime(job.eta_sec)} left`;
     } else {
-      $("monEta").textContent = "";
+      $("monEta").textContent = job.speed_x_rt ? `${job.speed_x_rt.toFixed(2)}x RT` : "Measuring...";
     }
 
     if (job.status === "generating") {
       document.title = `${job.audio_sec_generated.toFixed(0)}s · Groova Studio`;
     }
 
-    const denom = job.auto_duration
+    const useEstBar = job.auto_duration || job.max_seconds >= 390;
+    const denom = useEstBar
       ? Math.max(job.audio_sec_generated + 8, estimateSongSeconds($("lyrics").value, $("stylePrompt").value))
       : Math.max(1, job.max_seconds);
     const pct =
